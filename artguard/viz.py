@@ -86,19 +86,40 @@ def show_generation_comparison(
         plt.show()
 
 
-def plot_metric_bars(results: dict, keys=("clip_style_sim", "clip_prompt_score", "brisque")):
-    """results: {tên: metrics dict của mimicry_metrics} -> biểu đồ cột cho từng độ đo."""
+def plot_style_rates(result: dict):
+    """Biểu đồ cột: % ảnh sinh ra bị giám khảo nhận là của hoạ sĩ (thấp = bảo vệ tốt)."""
     import matplotlib.pyplot as plt
 
-    names = list(results)
-    keys = [k for k in keys if any(results[n]["mean"].get(k) is not None for n in names)]
-    fig, axes = plt.subplots(1, len(keys), figsize=(4.2 * len(keys), 3.4), squeeze=False)
-    for ax, k in zip(axes[0], keys):
-        vals = [results[n]["mean"].get(k) or 0 for n in names]
-        ax.bar(names, vals, color=["#5b8def", "#e8743b", "#19a979", "#945ecf", "#13a4b4"][: len(names)])
-        ax.set_title(k)
-        ax.tick_params(axis="x", rotation=20)
-        for i, v in enumerate(vals):
-            ax.text(i, v, f"{v:.3f}", ha="center", va="bottom", fontsize=8)
+    from .benchmark import LABELS
+
+    models = result["models"]
+    names = [LABELS.get(k, f"BẢO VỆ\n({k})") for k in models]
+    vals = [100 * models[k]["style_rate"] for k in models]
+    colors = ["#9aa0a6" if k == "sd_base" else "#e8743b" if k == "clean" else "#19a979" for k in models]
+    fig, ax = plt.subplots(figsize=(1.9 * len(names) + 2, 3.6))
+    ax.bar(names, vals, color=colors)
+    for i, v in enumerate(vals):
+        ax.text(i, v + 1, f"{v:.0f}%", ha="center", fontsize=10)
+    ax.set_ylim(0, 105)
+    ax.set_ylabel("% ảnh bị nhận là của hoạ sĩ")
+    ax.set_title("Máy có bắt chước được phong cách không? (thấp hơn = bảo vệ tốt hơn)")
+    ax.tick_params(axis="x", labelsize=8)
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_tradeoff(rows: list):
+    """Quét pgd_eps: độ khó thấy (PSNR) và hiệu quả bảo vệ (tỉ lệ nhận diện phong cách)."""
+    import matplotlib.pyplot as plt
+
+    eps = [r["eps"] for r in rows]
+    fig, ax1 = plt.subplots(figsize=(6, 3.6))
+    ax1.plot(eps, [r["psnr"] for r in rows], "o-", color="#5b8def", label="PSNR (dB) - khó thấy")
+    ax1.set_xlabel("pgd_eps (độ mạnh nhiễu)")
+    ax1.set_ylabel("PSNR (dB)", color="#5b8def")
+    ax2 = ax1.twinx()
+    ax2.plot(eps, [100 * r["style_rate"] for r in rows], "s--", color="#e8743b", label="% nhận diện phong cách")
+    ax2.set_ylabel("% nhận diện phong cách", color="#e8743b")
+    ax1.set_title("Đánh đổi: nhiễu càng mạnh -> càng dễ thấy nhưng bảo vệ càng tốt")
     plt.tight_layout()
     plt.show()

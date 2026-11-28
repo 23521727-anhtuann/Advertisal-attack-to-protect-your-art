@@ -11,6 +11,9 @@ tensorboard
 lpips
 scikit-image
 piq
+scikit-learn
+tabulate
+pandas
 matplotlib
 pillow
 numpy

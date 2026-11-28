@@ -52,7 +52,7 @@ def prepare_data(cfg: ArtGuardConfig, input_dir: Optional[str] = None):
     cfg.validate()
     cfg.exp_dir.mkdir(parents=True, exist_ok=True)
     cfg.save(cfg.exp_dir / "config.json")
-    return D.prepare_dataset(cfg, input_dir)
+    return D.prepare_dataset(cfg, input_dir or str(cfg.source_dir))
 
 
 # ---------------------------------------------------------------------------
@@ -332,7 +332,7 @@ def summary(cfg: ArtGuardConfig) -> dict:
         ("dreambooth_defended", defended_db_dir(cfg)),
     ]:
         out[name] = str(path) if path.exists() else None
-    mfile = cfg.exp_dir / f"metrics_{cfg.attack_name}.json"
+    mfile = cfg.exp_dir / "benchmark.json"
     if mfile.exists():
-        out["metrics"] = json.loads(mfile.read_text())
+        out["benchmark"] = json.loads(mfile.read_text())
     return out

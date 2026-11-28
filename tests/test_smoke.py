@@ -33,14 +33,16 @@ def cfg(tmp_path):
         project_dir=str(Path(__file__).resolve().parents[1]),
         work_dir=str(tmp_path / "work"),
         input_dir=str(tmp_path / "input"),
+        data_source="folder",
         results_dir=str(tmp_path / "results"),
         experiment_name="test",
     )
 
 
-def test_prepare_split(cfg):
-    m = P.prepare_data(cfg)
-    assert len(m["set_A"]) == 3 and len(m["set_B"]) == 3
+def test_prepare_abc(cfg):
+    m = P.prepare_data(cfg)  # 6 ảnh < 5+5+8 -> chia theo tỉ lệ, tối thiểu 2 mỗi tập
+    assert (len(m["set_A"]), len(m["set_B"]), len(m["set_C"])) == (2, 2, 2)
+    assert not set(m["set_A"]) & set(m["set_B"]) and not set(m["set_B"]) & set(m["set_C"])
     for p in D.list_images(cfg.set_b):
         im = Image.open(p)
         assert im.size == (512, 512) and p.suffix == ".png"
@@ -51,7 +53,7 @@ def test_prepare_split(cfg):
 def test_prepare_all_mode(cfg):
     cfg.split_mode = "all"
     m = P.prepare_data(cfg)
-    assert m["set_A"] == m["set_B"] and len(m["set_B"]) == 6
+    assert m["set_A"] == m["set_B"] and len(m["set_B"]) == 6 and m["set_C"] == []
 
 
 def _fake_attack_output(cfg, step=50, eps_px=6):
@@ -66,7 +68,7 @@ def _fake_attack_output(cfg, step=50, eps_px=6):
     (cfg.attack_dir / "noise-ckpt" / "10").mkdir()
 
 
-@pytest.mark.parametrize("resize_mode", ["resize", "center_crop"])
+@pytest.mark.parametrize("resize_mode", ["resize", "crop"])
 def test_export_full_res(cfg, resize_mode):
     cfg.resize_mode = resize_mode
     m = P.prepare_data(cfg)
@@ -92,11 +94,18 @@ def test_perturbation_metrics(cfg):
     assert res["mean"]["linf"] <= 6 and 25 < res["mean"]["psnr"] < 60
 
 
+def test_split_sizes():
+    from artguard.data import split_sizes
+
+    assert split_sizes(30, 5, 5, 8) == (5, 5, 8)
+    assert sum(split_sizes(10, 5, 5, 8)) == 10
+
+
 def test_robustness_variants(cfg, tmp_path):
     P.prepare_data(cfg)
     for name in R.TRANSFORMS:
         out = R.make_variant(cfg.set_b, tmp_path / name, name)
-        assert len(D.list_images(out)) == 3
+        assert len(D.list_images(out)) == 2
 
 
 def test_commands_dry_run(cfg, capsys):
@@ -134,3 +143,19 @@ def test_validate():
         ArtGuardConfig(method="nope").validate()
     with pytest.raises(ValueError):
         ArtGuardConfig(instance_prompt="a painting").validate()
+
+
+def test_protection_score():
+    from artguard.benchmark import protection_score
+
+    assert protection_score(0.9, 0.1, 0.1) == pytest.approx(1.0)
+    assert protection_score(0.9, 0.9, 0.1) == pytest.approx(0.0)
+    assert protection_score(0.12, 0.1, 0.1) is None  # baseline không học được gì
+
+
+def test_wikiart_mode_paths(tmp_path):
+    c = ArtGuardConfig(work_dir=str(tmp_path), wikiart_artist="egon-schiele")
+    assert c.source_dir == tmp_path / "wikiart" / "egon-schiele_portrait" / "main"
+    assert c.judge_neg_dir.name == "judge_neg"
+    c.tag = "_eps0.03"
+    assert c.attack_name == "aspl_eps0.03"

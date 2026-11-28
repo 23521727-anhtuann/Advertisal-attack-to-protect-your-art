@@ -34,16 +34,17 @@ def _safe_stem(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_") or "img"
 
 
-def _square_box(w: int, h: int) -> Tuple[int, int, int, int]:
+def _square_box(w: int, h: int, top_bias: float = 0.3) -> Tuple[int, int, int, int]:
+    """Ô vuông lớn nhất; với ảnh dọc đặt lệch lên trên (30%) để giữ khuôn mặt trong tranh chân dung."""
     s = min(w, h)
-    left, top = (w - s) // 2, (h - s) // 2
+    left, top = (w - s) // 2, int((h - s) * top_bias)
     return left, top, left + s, top + s
 
 
 def to_model_input(img: Image.Image, resolution: int, resize_mode: str) -> Tuple[Image.Image, Tuple[int, int, int, int]]:
     """Trả về ảnh vuông ``resolution`` và vùng (box) của ảnh gốc mà nó đại diện."""
     w, h = img.size
-    box = (0, 0, w, h) if resize_mode == "resize" else _square_box(w, h)
+    box = (0, 0, w, h) if resize_mode == "resize" else _square_box(w, h)  # "crop"
     out = img.crop(box).resize((resolution, resolution), Image.BICUBIC)
     return out, box
 
@@ -58,14 +59,14 @@ def prepare_dataset(cfg: ArtGuardConfig, input_dir: Optional[str] = None, overwr
         print(f"Có {len(files)} ảnh, chỉ dùng {cfg.max_images} ảnh đầu (đổi cfg.max_images nếu muốn).")
         files = files[: cfg.max_images]
 
-    min_needed = 4 if cfg.split_mode == "split" else 2
+    min_needed = 6 if cfg.split_mode == "abc" else 2
     if len(files) < min_needed:
         raise ValueError(f"split_mode='{cfg.split_mode}' cần ít nhất {min_needed} ảnh, mới có {len(files)}")
 
     data_dir = cfg.data_dir
     if overwrite and data_dir.exists():
         shutil.rmtree(data_dir)
-    for sub in ("originals", "set_A", "set_B"):
+    for sub in ("originals", "set_A", "set_B", "set_C"):
         (data_dir / sub).mkdir(parents=True, exist_ok=True)
 
     items = []
@@ -82,17 +83,17 @@ def prepare_dataset(cfg: ArtGuardConfig, input_dir: Optional[str] = None, overwr
         small, box = to_model_input(img, cfg.resolution, cfg.resize_mode)
         items.append({"stem": stem, "source": str(p), "orig_size": list(img.size), "box": list(box), "_img": small})
 
-    if cfg.split_mode == "split":
-        mid = len(items) // 2
-        set_a, set_b = items[:mid], items[mid:]
+    if cfg.split_mode == "abc":
+        n_a, n_b, n_c = split_sizes(len(items), cfg.n_a, cfg.n_b, cfg.n_c)
+        set_a, set_b, set_c = items[:n_a], items[n_a : n_a + n_b], items[n_a + n_b : n_a + n_b + n_c]
     else:
         set_a = set_b = items
+        set_c = []
 
     # Luôn lưu PNG: code gốc giữ nguyên đuôi file khi lưu ảnh nhiễu, JPEG sẽ phá nhiễu.
-    for it in set_a:
-        it["_img"].save(cfg.set_a / f"{it['stem']}.png")
-    for it in set_b:
-        it["_img"].save(cfg.set_b / f"{it['stem']}.png")
+    for folder, subset in ((cfg.set_a, set_a), (cfg.set_b, set_b), (cfg.set_c, set_c)):
+        for it in subset:
+            it["_img"].save(folder / f"{it['stem']}.png")
 
     manifest = {
         "resolution": cfg.resolution,
@@ -100,11 +101,25 @@ def prepare_dataset(cfg: ArtGuardConfig, input_dir: Optional[str] = None, overwr
         "split_mode": cfg.split_mode,
         "set_A": [it["stem"] for it in set_a],
         "set_B": [it["stem"] for it in set_b],
+        "set_C": [it["stem"] for it in set_c],
         "images": {it["stem"]: {k: v for k, v in it.items() if not k.startswith("_")} for it in items},
     }
     (data_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False))
-    print(f">>> {len(items)} tranh | set_A (train surrogate): {len(set_a)} | set_B (được bảo vệ): {len(set_b)}")
+    print(
+        f">>> {len(items)} tranh | A (train surrogate): {len(set_a)} | B (được bảo vệ): {len(set_b)}"
+        f" | C (test giữ riêng): {len(set_c)}"
+    )
     return manifest
+
+
+def split_sizes(n: int, n_a: int, n_b: int, n_c: int):
+    """Dùng đúng số lượng mong muốn nếu đủ ảnh, nếu không thì chia theo tỉ lệ (tối thiểu 2 mỗi tập)."""
+    if n >= n_a + n_b + n_c:
+        return n_a, n_b, n_c
+    total = n_a + n_b + n_c
+    a = max(2, round(n * n_a / total))
+    b = max(2, round(n * n_b / total))
+    return a, b, max(2, n - a - b)
 
 
 def load_manifest(cfg: ArtGuardConfig) -> Dict:

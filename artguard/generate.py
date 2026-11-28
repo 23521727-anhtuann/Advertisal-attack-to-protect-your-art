@@ -28,17 +28,16 @@ def main():
     ap.add_argument("--out_dir", required=True)
     ap.add_argument("--n", type=int, default=8)
     ap.add_argument("--batch", type=int, default=4)
-    ap.add_argument("--steps", type=int, default=50)
+    ap.add_argument("--steps", type=int, default=100)  # giống infer() của train_dreambooth.py gốc
     ap.add_argument("--guidance", type=float, default=7.5)
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
     import torch
-    from diffusers import DPMSolverMultistepScheduler, StableDiffusionPipeline
+    from diffusers import StableDiffusionPipeline
 
     dtype = torch.float16
     pipe = StableDiffusionPipeline.from_pretrained(args.model, torch_dtype=dtype, safety_checker=None)
-    pipe.scheduler = DPMSolverMultistepScheduler.from_config(pipe.scheduler.config)
     if args.lora:
         pipe.load_lora_weights(args.lora)
     pipe = pipe.to("cuda")

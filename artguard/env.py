@@ -26,6 +26,8 @@ MAIN_REQUIREMENTS = [
     "lpips",
     "scikit-image",
     "piq",
+    "scikit-learn",
+    "tabulate",
 ]
 
 # Thư viện cho chế độ LoRA (aspl_lora.py + train_dreambooth_lora.py dùng API cũ của diffusers).

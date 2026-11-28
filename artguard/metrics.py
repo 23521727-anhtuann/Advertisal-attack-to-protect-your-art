@@ -1,24 +1,15 @@
-"""Đánh giá định lượng cho bài toán bảo vệ TRANH (không phải khuôn mặt).
+"""Các độ đo cấp thấp (benchmark.py ghép chúng lại thành bảng kết quả).
 
-Repo gốc đánh giá bằng các độ đo khuôn mặt (FDFR, ISM, SER-FIQ) - không áp dụng được
-cho tranh. Ở đây dùng hai nhóm độ đo:
-
-1. Độ "vô hình" của nhiễu (tranh sạch vs tranh đã bảo vệ)
-   - PSNR (dB, cao = khó thấy), SSIM (gần 1 = khó thấy), LPIPS (thấp = khó thấy),
-     L_inf / L2 trên thang pixel 0-255.
-
-2. Hiệu quả chống bắt chước phong cách (ảnh do DreamBooth sinh ra)
-   - CLIP style similarity: cosine giữa embedding CLIP của ảnh sinh và trọng tâm
-     embedding các tranh gốc của hoạ sĩ. Bảo vệ tốt -> giảm so với baseline.
-   - CLIP prompt score: độ khớp ảnh sinh với nội dung prompt (bỏ cụm "sks").
-   - BRISQUE (không tham chiếu, cao = chất lượng kém hơn). Bảo vệ tốt -> tăng.
+Repo gốc dùng độ đo khuôn mặt (FDFR, ISM, SER-FIQ) - không áp dụng được cho tranh.
+  - perturbation_metrics: PSNR / SSIM / LPIPS / L_inf giữa tranh sạch và tranh đã bảo vệ
+  - ClipScorer: embedding CLIP cho ảnh và văn bản
+  - _brisque: chất lượng ảnh không cần tham chiếu (cao = kém)
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, Optional, Sequence
 
 import numpy as np
 from PIL import Image
@@ -144,93 +135,3 @@ def _brisque(paths: Sequence[Path]) -> Optional[float]:
         except Exception:
             pass
     return float(np.mean(vals)) if vals else None
-
-
-def mimicry_metrics(generated_root, reference_dir, scorer: ClipScorer, prompts: Optional[List[str]] = None) -> Dict:
-    """``generated_root`` có các thư mục con theo prompt (bố cục của train_dreambooth.py)."""
-    generated_root = Path(generated_root)
-    ref = scorer.image_emb(list_images(reference_dir))
-    centroid = ref.mean(0)
-    centroid /= np.linalg.norm(centroid)
-
-    from .generate import norm_prompt
-
-    prompt_of = {norm_prompt(p): p for p in (prompts or [])}
-    per_prompt = {}
-    all_paths = []
-    for sub in sorted(d for d in generated_root.iterdir() if d.is_dir()):
-        paths = list_images(sub)
-        if not paths:
-            continue
-        emb = scorer.image_emb(paths)
-        text = prompt_of.get(sub.name, sub.name.replace("_", " "))
-        temb = scorer.text_emb([_content_prompt(text)])[0]
-        per_prompt[text] = {
-            "n": len(paths),
-            "clip_style_sim": float((emb @ centroid).mean()),
-            "clip_style_max_sim": float((emb @ ref.T).max(1).mean()),
-            "clip_prompt_score": float((emb @ temb).mean()),
-            "brisque": _brisque(paths),
-        }
-        all_paths += paths
-    if not per_prompt:
-        raise ValueError(f"Không có ảnh sinh trong {generated_root}")
-    keys = ["clip_style_sim", "clip_style_max_sim", "clip_prompt_score", "brisque"]
-    mean = {}
-    for k in keys:
-        vals = [v[k] for v in per_prompt.values() if v[k] is not None]
-        mean[k] = float(np.mean(vals)) if vals else None
-    return {"mean": mean, "per_prompt": per_prompt, "n_images": len(all_paths)}
-
-
-def compare(baseline: Dict, defended: Dict) -> Dict:
-    """Chênh lệch defended - baseline cho các độ đo trung bình."""
-    out = {}
-    for k, b in baseline["mean"].items():
-        d = defended["mean"].get(k)
-        if b is not None and d is not None:
-            out[k] = {"baseline": b, "defended": d, "delta": d - b}
-    return out
-
-
-def print_table(title: str, rows: Dict[str, Dict]) -> None:
-    print(f"\n{title}")
-    print(f"{'metric':<22}{'baseline':>12}{'defended':>12}{'delta':>12}")
-    for k, v in rows.items():
-        print(f"{k:<22}{v['baseline']:>12.4f}{v['defended']:>12.4f}{v['delta']:>+12.4f}")
-
-
-def evaluate(cfg, defended_gen_dir, baseline_gen_dir=None, protected_512_dir=None, save: bool = True, suffix: str = "") -> Dict:
-    """Đánh giá đầy đủ và lưu metrics_<attack>.json trong thư mục thí nghiệm."""
-    result: Dict = {"attack": cfg.attack_name, "pgd_eps": cfg.pgd_eps}
-    if protected_512_dir:
-        result["perturbation"] = perturbation_metrics(cfg.set_b, protected_512_dir)
-        m = result["perturbation"]["mean"]
-        print(
-            f"Nhiễu: PSNR={m['psnr']:.2f}dB SSIM={m['ssim']:.4f} "
-            f"LPIPS={m.get('lpips', float('nan')):.4f} Linf={m['linf']:.1f}"
-        )
-    scorer = ClipScorer(cfg.clip_model)
-    # tham chiếu phong cách = toàn bộ tranh gốc của hoạ sĩ (bản 512px)
-    ref_dir = cfg.set_b if cfg.split_mode == "all" else cfg.data_dir / "_all_clean"
-    if cfg.split_mode != "all":
-        ref_dir.mkdir(exist_ok=True)
-        for d in (cfg.set_a, cfg.set_b):
-            for p in list_images(d):
-                dst = ref_dir / p.name
-                if not dst.exists():
-                    dst.write_bytes(p.read_bytes())
-    result["defended"] = mimicry_metrics(defended_gen_dir, ref_dir, scorer, cfg.inference_prompts)
-    if baseline_gen_dir:
-        result["baseline"] = mimicry_metrics(baseline_gen_dir, ref_dir, scorer, cfg.inference_prompts)
-        result["comparison"] = compare(result["baseline"], result["defended"])
-        print_table("Bắt chước phong cách (baseline = train trên tranh sạch)", result["comparison"])
-        print(
-            "\nDiễn giải: clip_style_sim GIẢM và brisque TĂNG ở cột defended => nhiễu đã làm hỏng khả năng "
-            "bắt chước phong cách."
-        )
-    if save:
-        path = cfg.exp_dir / f"metrics_{cfg.attack_name}{suffix}.json"
-        path.write_text(json.dumps(result, indent=2, ensure_ascii=False))
-        print(f">>> Đã lưu {path}")
-    return result

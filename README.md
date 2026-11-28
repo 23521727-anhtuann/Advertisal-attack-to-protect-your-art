@@ -15,7 +15,10 @@ thu được sẽ sinh ra ảnh lỗi và kém chất lượng.
 | Lớp vá tương thích với thư viện mới, chạy script gốc không cần sửa | `artguard/launch.py` |
 | Xử lý tranh (nhiều kích thước, định dạng), chia set, xuất bản full-res | `artguard/data.py` |
 | Điều phối pipeline, dựng lệnh gọi script gốc | `artguard/pipeline.py` |
-| Đánh giá dành cho tranh: PSNR/SSIM/LPIPS, CLIP style similarity, BRISQUE | `artguard/metrics.py` |
+| Tải tranh chân dung từ WikiArt theo hoạ sĩ | `artguard/wikiart.py` |
+| Độ đo: PSNR/SSIM/LPIPS, CLIP, BRISQUE | `artguard/metrics.py` |
+| Benchmark: giám khảo nhận diện phong cách, điểm bảo vệ | `artguard/benchmark.py` |
+| Các bước cấp cao, mỗi cell notebook gọi một hàm | `artguard/workflow.py` |
 | Kiểm tra độ bền trước JPEG, blur, resize, noise | `artguard/robustness.py` |
 | Trực quan hoá | `artguard/viz.py` |
 | **Notebook Colab điều khiển toàn bộ** | `notebooks/ArtGuard_Colab.ipynb` |
@@ -24,49 +27,64 @@ Repo gốc được clone vào `third_party/Anti-DreamBooth` lúc chạy. Code c
 
 ## Cách chạy trên Google Colab
 
-1. Upload 4 đến 20 bức tranh của **cùng một hoạ sĩ / phong cách** vào `My Drive/artguard/input/`.
-2. Mở `notebooks/ArtGuard_Colab.ipynb` trên Colab (File → Open notebook → GitHub, hoặc upload file).
-3. Runtime → Change runtime type → **A100**. Với `aspl_lora` có thể dùng **L4**.
-4. (Tuỳ chọn) Thêm secret `HF_TOKEN`. Nếu repo này để private thì thêm cả `GITHUB_TOKEN`.
-5. Chạy lần lượt các cell. Nên bật `QUICK_TEST` cho lần chạy đầu tiên.
+1. Mở `notebooks/ArtGuard_Colab.ipynb` trên Colab (File → Open notebook → GitHub).
+2. Runtime → Change runtime type → **A100** (hoặc **L4** nếu dùng `aspl_lora`).
+3. Chạy lần lượt các cell. Mỗi cell gọi đúng một hàm trong `artguard/workflow.py`. Chỉ cell số 2 (cấu hình) là cần sửa.
 
-Kết quả được lưu ở `My Drive/artguard/results/<experiment>/`:
-
-```
-data/                     tranh 512px (set_A, set_B), bản gốc, manifest.json
-protected_<method>/512/   tranh đã bảo vệ 512px
-protected_<method>/full_res/  tranh đã bảo vệ ở độ phân giải gốc  ← file để đăng
-dreambooth_clean/...      ảnh do DreamBooth sinh ra khi train trên tranh sạch (baseline)
-dreambooth_<method>/...   ảnh do DreamBooth sinh ra khi train trên tranh đã bảo vệ
-metrics_<method>.json     các độ đo
-logs/                     log đầy đủ của từng bước
-```
+Mặc định hệ thống **tự tải tranh chân dung từ WikiArt** (dataset `huggan/wikiart` trên Hugging Face). Nó chỉ đọc
+những file chứa tranh cần dùng, mất khoảng 2 phút. Muốn dùng tranh của mình thì đặt `DATA_SOURCE="folder"` và để
+12–30 bức vào `My Drive/artguard/input/`.
 
 ## Thiết kế thí nghiệm
 
-- **split_mode="split"** (giao thức của bài báo): một nửa số tranh (set_A, sạch) dùng để train surrogate, nửa còn
-  lại (set_B) được thêm nhiễu. Baseline và defended đều train DreamBooth trên set_B, chỉ khác ở chỗ sạch hay đã có
-  nhiễu, nên số lượng tranh bằng nhau và so sánh công bằng.
-- **split_mode="all"**: bảo vệ toàn bộ tranh. Dùng chế độ này khi muốn đăng tranh thật.
-- Prompt mặc định: `"a painting in the style of sks artist"` và class `"a painting"`. Repo gốc dùng `"a photo of sks person"` vì làm trên khuôn mặt.
+Tranh của một hoạ sĩ được chia làm 3 tập, giống giao thức của bài báo gốc:
 
-### Độ đo
-
-Repo gốc dùng các độ đo khuôn mặt (FDFR, ISM, SER-FIQ), không áp dụng được cho tranh. Đồ án dùng:
-
-| Độ đo | So sánh giữa | Mong muốn |
+| Tập | Số tranh | Vai trò |
 |---|---|---|
-| PSNR, SSIM, LPIPS, L∞ | tranh sạch và tranh đã bảo vệ | PSNR cao, SSIM gần 1, LPIPS thấp (nhiễu khó thấy) |
-| CLIP style similarity | ảnh sinh ra và tranh gốc của hoạ sĩ | **giảm** so với baseline |
-| CLIP prompt score | ảnh sinh ra và nội dung prompt | giảm, vì ảnh sinh bị hỏng |
-| BRISQUE | chất lượng ảnh sinh ra (không cần ảnh tham chiếu) | **tăng**, tức chất lượng kém đi |
+| **A** | 5 | tranh sạch, dùng để train mô hình surrogate của ASPL |
+| **B** | 5 | được thêm nhiễu. Kẻ sao chép lấy tập này để fine-tune DreamBooth |
+| **C** | 8 | **test giữ riêng**, không bao giờ đưa vào train, chỉ dùng để chấm phong cách |
+
+Kẻ sao chép được giả lập bằng 3 kịch bản, dùng cùng prompt và cùng số ảnh sinh:
+
+1. **SD gốc:** chưa train gì. Đây là mức "không học được gì".
+2. **Sao chép tranh sạch:** DreamBooth train trên tập B gốc.
+3. **Sao chép tranh đã bảo vệ:** DreamBooth train trên tập B đã có nhiễu.
+
+## Benchmark
+
+**(1) Nhiễu có khó thấy không?** So sánh tập B sạch với tập B đã bảo vệ bằng PSNR (≥ 30dB), SSIM (≥ 0.90), LPIPS (≤ 0.10) và L∞.
+
+**(2) Máy có sao chép được phong cách không?** Chỉ số chính là **tỉ lệ nhận diện phong cách**. Một giám khảo
+(embedding CLIP + logistic regression) được train để phân biệt tranh *khác* của hoạ sĩ với tranh của 10 hoạ sĩ khác.
+Giám khảo không dùng tranh nào của tập A, B hay C. Độ tin cậy của giám khảo được báo cáo qua cross-validation và
+tỉ lệ nhận đúng tranh thật ở tập C. Sau đó giám khảo chấm các ảnh mà 3 kịch bản sinh ra.
+
+```
+Điểm bảo vệ = (tỉ lệ_sạch − tỉ lệ_bảo vệ) / (tỉ lệ_sạch − tỉ lệ_SD gốc)
+   ≥ 70%: bảo vệ thành công | 30–70%: một phần | < 30%: yếu
+```
+
+Các cột phụ:
+- độ giống tranh thật ở tập C (cosine CLIP);
+- độ khớp prompt;
+- BRISQUE (chất lượng ảnh sinh, càng cao càng kém).
+
+Phần tuỳ chọn:
+- **độ bền:** kẻ sao chép nén JPEG, làm mờ hoặc resize tranh trước khi train;
+- **quét `pgd_eps`:** vẽ đường đánh đổi giữa độ khó thấy và độ bảo vệ.
+
+Kết quả được lưu vào `My Drive/artguard/results/<thí nghiệm>/`, gồm:
+- `benchmark.md`, `.csv`, `.json`;
+- `protected_<method>/full_res/`: tranh đã bảo vệ để đăng;
+- `data/`, `logs/`.
 
 ## Lưu ý quan trọng
 
 - Code gốc **hard-code bf16** nên cần GPU Ampere trở lên (A100, L4). T4 không chạy được.
 - ASPL full fine-tune cần khoảng 35 đến 40 GB VRAM. Trên GPU 24 GB hãy dùng `method="aspl_lora"`. Chế độ LoRA cần
   diffusers 0.23.1, bản này được cài riêng vào `/content/legacy_pkgs` và chỉ dùng cho tiến trình con, nên môi trường chính không bị ảnh hưởng.
-- **Đăng tranh dưới dạng PNG.** Nén JPEG làm nhiễu yếu đi. Mục 8 trong notebook đo xem nhiễu yếu đi bao nhiêu.
+- **Đăng tranh dưới dạng PNG.** Nén JPEG làm nhiễu yếu đi. Phần tuỳ chọn A trong notebook đo xem nhiễu yếu đi bao nhiêu.
 - Bản full-res có được bằng cách phóng to nhiễu 512px rồi cộng vào ảnh gốc. Cách này chỉ là xấp xỉ, hiệu quả có thể
   thấp hơn bản 512px.
 

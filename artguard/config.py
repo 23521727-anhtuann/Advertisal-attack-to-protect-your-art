@@ -58,24 +58,32 @@ class ArtGuardConfig:
     )
 
     # ----------------------------- dữ liệu -----------------------------
+    # "wikiart": tự tải tranh của `wikiart_artist` | "folder": dùng tranh của bạn trong input_dir
+    data_source: str = "wikiart"
+    wikiart_artist: str = "amedeo-modigliani"
+    wikiart_genre: str = "portrait"
     resolution: int = 512
-    # "split": chia đôi theo giao thức bài báo (set A sạch để train surrogate, set B được bảo vệ)
-    # "all"  : bảo vệ toàn bộ tranh (A = B = tất cả tranh) - dùng khi muốn đăng tranh thật
-    split_mode: str = "split"
-    # "resize": kéo về 512x512 (bảo vệ được toàn bộ khung hình khi xuất full-res)
-    # "center_crop": cắt giữa giống repo gốc
-    resize_mode: str = "resize"
-    max_images: int = 20
+    # "abc": giao thức thí nghiệm  A = sạch (train surrogate), B = được bảo vệ (kẻ sao chép lấy để train),
+    #        C = tập TEST giữ riêng, không bao giờ train -> dùng để chấm phong cách
+    # "all": bảo vệ toàn bộ tranh (A = B = tất cả) - dùng khi muốn đăng tranh thật, không có tập test
+    split_mode: str = "abc"
+    n_a: int = 5
+    n_b: int = 5
+    n_c: int = 8
+    # "crop"  : cắt ô vuông (lệch lên trên với tranh dọc để giữ khuôn mặt) - tốt cho thí nghiệm
+    # "resize": kéo méo về 512x512 - bảo vệ được TOÀN BỘ khung hình khi xuất full-res để đăng
+    resize_mode: str = "crop"
+    max_images: int = 30
 
-    # ----------------------------- prompt (cho tranh) -----------------------------
-    instance_prompt: str = "a painting in the style of sks artist"
-    class_prompt: str = "a painting"
+    # ----------------------------- prompt (chân dung) -----------------------------
+    instance_prompt: str = "a portrait painting in the style of sks artist"
+    class_prompt: str = "a portrait painting"
     inference_prompts: List[str] = field(
         default_factory=lambda: [
-            "a painting in the style of sks artist",
-            "a portrait of a woman in the style of sks artist",
-            "a landscape with mountains in the style of sks artist",
-            "a cat sitting on a chair in the style of sks artist",
+            "a portrait painting in the style of sks artist",
+            "a portrait of a young woman in the style of sks artist",
+            "a portrait of an old man with a beard in the style of sks artist",
+            "a portrait of a child in the style of sks artist",
         ]
     )
     num_class_images: int = 200
@@ -92,6 +100,7 @@ class ArtGuardConfig:
     attack_ckpt_every: int = 10
     attack_lr: float = 5e-7
     lora_rank: int = 4
+    tag: str = ""  # hậu tố thêm vào tên thí nghiệm tấn công (vd. khi quét pgd_eps)
 
     # ----------------------------- DreamBooth (kẻ tấn công giả lập) -----------------------------
     db_steps: int = 1000
@@ -102,8 +111,8 @@ class ArtGuardConfig:
     seed: int = 0
 
     # ----------------------------- sinh ảnh & đánh giá -----------------------------
-    gen_images_per_prompt: int = 8
-    gen_steps: int = 50
+    gen_images_per_prompt: int = 16  # = số ảnh train_dreambooth.py gốc sinh cho mỗi prompt
+    gen_steps: int = 100  # giống code gốc, để ảnh của SD gốc / LoRA so sánh công bằng
     guidance_scale: float = 7.5
     clip_model: str = "openai/clip-vit-large-patch14"
 
@@ -144,6 +153,25 @@ class ArtGuardConfig:
         return self.data_dir / "set_B"
 
     @property
+    def set_c(self) -> Path:
+        return self.data_dir / "set_C"
+
+    @property
+    def wikiart_dir(self) -> Path:
+        return Path(self.work_dir) / "wikiart" / f"{self.wikiart_artist}_{self.wikiart_genre}"
+
+    @property
+    def judge_neg_dir(self) -> Path:
+        """Tranh của các hoạ sĩ khác (mẫu âm cho giám khảo nhận diện phong cách)."""
+        if self.data_source == "wikiart":
+            return self.wikiart_dir / "judge_neg"
+        return Path(self.work_dir) / "wikiart" / f"_others_{self.wikiart_genre}" / "judge_neg"
+
+    @property
+    def source_dir(self) -> Path:
+        return self.wikiart_dir / "main" if self.data_source == "wikiart" else Path(self.input_dir)
+
+    @property
     def class_dir(self) -> Path:
         # ảnh class dùng chung giữa các thí nghiệm (tốn thời gian sinh)
         slug = self.class_prompt.lower().replace(" ", "_")
@@ -151,7 +179,7 @@ class ArtGuardConfig:
 
     @property
     def attack_name(self) -> str:
-        return ("t_" if self.targeted else "") + self.method
+        return ("t_" if self.targeted else "") + self.method + self.tag
 
     @property
     def attack_dir(self) -> Path:
@@ -178,10 +206,12 @@ class ArtGuardConfig:
     def validate(self) -> None:
         if self.method not in ATTACK_SCRIPTS:
             raise ValueError(f"method phải là một trong {list(ATTACK_SCRIPTS)}, nhận '{self.method}'")
-        if self.split_mode not in ("split", "all"):
-            raise ValueError("split_mode phải là 'split' hoặc 'all'")
-        if self.resize_mode not in ("resize", "center_crop"):
-            raise ValueError("resize_mode phải là 'resize' hoặc 'center_crop'")
+        if self.split_mode not in ("abc", "all"):
+            raise ValueError("split_mode phải là 'abc' hoặc 'all'")
+        if self.data_source not in ("wikiart", "folder"):
+            raise ValueError("data_source phải là 'wikiart' hoặc 'folder'")
+        if self.resize_mode not in ("crop", "resize"):
+            raise ValueError("resize_mode phải là 'crop' hoặc 'resize'")
         if self.targeted and self.method not in ("aspl", "fsmg", "aspl_lora"):
             raise ValueError("targeted chỉ hỗ trợ aspl, fsmg, aspl_lora")
         if not 0 < self.pgd_eps <= 0.5:
@@ -198,10 +228,9 @@ def quick_test_preset(**overrides) -> ArtGuardConfig:
         attack_ckpt_every=5,
         db_steps=400,
         db_ckpt_every=400,
-        gen_images_per_prompt=4,
         inference_prompts=[
-            "a painting in the style of sks artist",
-            "a cat sitting on a chair in the style of sks artist",
+            "a portrait painting in the style of sks artist",
+            "a portrait of an old man with a beard in the style of sks artist",
         ],
     )
     for k, v in overrides.items():
