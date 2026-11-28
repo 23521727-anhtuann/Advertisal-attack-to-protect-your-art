@@ -1,0 +1,16 @@
+# Môi trường chính (aspl / fsmg / e_aspl). Torch dùng bản có sẵn của Colab.
+# Bản LoRA dùng thêm diffusers 0.23.1 cài riêng: xem artguard/env.py (LEGACY_REQUIREMENTS).
+diffusers>=0.30,<0.40
+transformers>=4.45,<5
+huggingface_hub>=0.34,<1.0
+accelerate>=0.33
+safetensors
+datasets
+ftfy
+tensorboard
+lpips
+scikit-image
+piq
+matplotlib
+pillow
+numpy
