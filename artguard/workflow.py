@@ -27,6 +27,11 @@ from .data import list_images
 # ---------------------------------------------------------------------------
 
 
+def _fig_dir(cfg: ArtGuardConfig) -> Path:
+    """Mọi hình vẽ được lưu PNG ở đây (được copy lên Drive ở bước save)."""
+    return cfg.exp_dir / "figures"
+
+
 def setup(cfg: ArtGuardConfig, install: bool = True) -> None:
     env.check_gpu()
     env.setup_all(cfg, install=install)
@@ -42,9 +47,10 @@ def get_data(cfg: ArtGuardConfig, show: bool = True) -> Dict:
         wikiart.download(None, cfg.judge_neg_dir.parent, genre=cfg.wikiart_genre, seed=cfg.seed)
     manifest = P.prepare_data(cfg)
     if show:
-        viz.show_folder(cfg.set_a, "Tập A: tranh sạch, dùng để train mô hình surrogate")
-        viz.show_folder(cfg.set_b, "Tập B: tranh sẽ được bảo vệ (kẻ sao chép lấy tập này)")
-        viz.show_folder(cfg.set_c, "Tập C: tranh TEST giữ riêng, chỉ dùng để chấm điểm")
+        fig = _fig_dir(cfg)
+        viz.show_folder(cfg.set_a, "Tập A: tranh sạch, dùng để train mô hình surrogate", save_to=fig / "1_set_A.png")
+        viz.show_folder(cfg.set_b, "Tập B: tranh sẽ được bảo vệ (kẻ sao chép lấy tập này)", save_to=fig / "1_set_B.png")
+        viz.show_folder(cfg.set_c, "Tập C: tranh TEST giữ riêng, chỉ dùng để chấm điểm", save_to=fig / "1_set_C.png")
     return manifest
 
 
@@ -52,7 +58,7 @@ def protect(cfg: ArtGuardConfig, show: bool = True) -> Path:
     P.run_attack(cfg)
     prot = P.export_protected(cfg, full_res=True)
     if show:
-        viz.show_clean_vs_protected(cfg.set_b, prot)
+        viz.show_clean_vs_protected(cfg.set_b, prot, save_to=_fig_dir(cfg) / f"2_clean_vs_protected_{cfg.attack_name}.png")
         from .metrics import perturbation_metrics
 
         m = perturbation_metrics(cfg.set_b, prot)["mean"]
@@ -156,8 +162,9 @@ def benchmark(cfg: ArtGuardConfig, names: Optional[List[str]] = None, show: bool
     result = B.run(cfg, gens, prot if prot.exists() else None, save_name=save_name)
     if show:
         labels = [B.LABELS.get(k, f"BẢO VỆ ({k})") for k in gens]
-        viz.show_generation_comparison(list(gens.values()), labels, n=4, prompts=cfg.inference_prompts[:2])
-        viz.plot_style_rates(result)
+        fig = _fig_dir(cfg) / f"3_{save_name}"
+        viz.show_generation_comparison(list(gens.values()), labels, n=4, prompts=cfg.inference_prompts, save_dir=fig)
+        viz.plot_style_rates(result, save_to=fig / "style_rate.png")
     return result
 
 
@@ -183,7 +190,7 @@ def eps_sweep(cfg: ArtGuardConfig, eps_list=(0.02, 0.03, 0.05)) -> List[Dict]:
         copy_style(c)
         r = benchmark(c, show=False, save_name=f"benchmark_eps{eps:g}")
         rows.append({"eps": eps, **r["perturbation"], **r["models"][c.attack_name]})
-    viz.plot_tradeoff(rows)
+    viz.plot_tradeoff(rows, save_to=_fig_dir(cfg) / "4_eps_tradeoff.png")
     (cfg.exp_dir / "eps_sweep.json").write_text(json.dumps(rows, indent=2))
     return rows
 

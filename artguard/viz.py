@@ -11,7 +11,18 @@ from PIL import Image
 from .data import list_images
 
 
-def show_folder(folder, title: str = "", n: int = 6, size: float = 3.0):
+def _finish(fig, save_to=None):
+    """Hiện hình trong notebook và (nếu có) lưu PNG để dùng cho slide / báo cáo."""
+    import matplotlib.pyplot as plt
+
+    if save_to:
+        Path(save_to).parent.mkdir(parents=True, exist_ok=True)
+        fig.savefig(save_to, dpi=150, bbox_inches="tight")
+    plt.show()
+    plt.close(fig)
+
+
+def show_folder(folder, title: str = "", n: int = 6, size: float = 3.0, save_to=None):
     import matplotlib.pyplot as plt
 
     paths = list_images(folder)[:n]
@@ -21,15 +32,15 @@ def show_folder(folder, title: str = "", n: int = 6, size: float = 3.0):
     fig, axes = plt.subplots(1, len(paths), figsize=(size * len(paths), size + 0.4), squeeze=False)
     for ax, p in zip(axes[0], paths):
         ax.imshow(Image.open(p).convert("RGB"))
-        ax.set_title(p.stem[:24], fontsize=8)
+        ax.set_title(p.stem[-24:], fontsize=8)
         ax.axis("off")
     if title:
         fig.suptitle(title, fontsize=12, fontweight="bold")
     plt.tight_layout()
-    plt.show()
+    _finish(fig, save_to)
 
 
-def show_clean_vs_protected(clean_dir, protected_dir, n: int = 4, amplify: float = 10.0):
+def show_clean_vs_protected(clean_dir, protected_dir, n: int = 4, amplify: float = 10.0, save_to=None):
     """3 hàng: tranh sạch / tranh đã bảo vệ / |nhiễu| phóng đại."""
     import matplotlib.pyplot as plt
 
@@ -46,7 +57,7 @@ def show_clean_vs_protected(clean_dir, protected_dir, n: int = 4, amplify: float
             a = np.asarray(Image.open(c).convert("RGB").resize(b.shape[1::-1]), dtype=np.float32)
         d = np.abs(b - a)
         axes[0][i].imshow(a.astype(np.uint8))
-        axes[0][i].set_title(f"Sạch: {c.stem[:18]}", fontsize=8)
+        axes[0][i].set_title(f"Sạch: {c.stem[-22:]}", fontsize=8)
         axes[1][i].imshow(b.astype(np.uint8))
         axes[1][i].set_title("Đã bảo vệ", fontsize=8)
         axes[2][i].imshow(np.clip(d * amplify, 0, 255).astype(np.uint8))
@@ -54,11 +65,12 @@ def show_clean_vs_protected(clean_dir, protected_dir, n: int = 4, amplify: float
         for r in range(3):
             axes[r][i].axis("off")
     plt.tight_layout()
-    plt.show()
+    _finish(fig, save_to)
 
 
 def show_generation_comparison(
-    gen_dirs: Sequence, labels: Sequence[str], n: int = 4, prompts: Optional[List[str]] = None, size: float = 2.6
+    gen_dirs: Sequence, labels: Sequence[str], n: int = 4, prompts: Optional[List[str]] = None, size: float = 2.6,
+    save_dir=None,
 ):
     """Với mỗi prompt: mỗi hàng là một mô hình (vd. baseline vs defended)."""
     import matplotlib.pyplot as plt
@@ -83,10 +95,10 @@ def show_generation_comparison(
                     ax.set_title(lab, fontsize=10, loc="left", fontweight="bold")
         fig.suptitle(sub.replace("_", " "), fontsize=11)
         plt.tight_layout()
-        plt.show()
+        _finish(fig, save_dir and Path(save_dir) / f"{sub}.png")
 
 
-def plot_style_rates(result: dict):
+def plot_style_rates(result: dict, save_to=None):
     """Biểu đồ cột: % ảnh sinh ra bị giám khảo nhận là của hoạ sĩ (thấp = bảo vệ tốt)."""
     import matplotlib.pyplot as plt
 
@@ -105,10 +117,10 @@ def plot_style_rates(result: dict):
     ax.set_title("Máy có bắt chước được phong cách không? (thấp hơn = bảo vệ tốt hơn)")
     ax.tick_params(axis="x", labelsize=8)
     plt.tight_layout()
-    plt.show()
+    _finish(fig, save_to)
 
 
-def plot_tradeoff(rows: list):
+def plot_tradeoff(rows: list, save_to=None):
     """Quét pgd_eps: độ khó thấy (PSNR) và hiệu quả bảo vệ (tỉ lệ nhận diện phong cách)."""
     import matplotlib.pyplot as plt
 
@@ -122,4 +134,4 @@ def plot_tradeoff(rows: list):
     ax2.set_ylabel("% nhận diện phong cách", color="#e8743b")
     ax1.set_title("Đánh đổi: nhiễu càng mạnh -> càng dễ thấy nhưng bảo vệ càng tốt")
     plt.tight_layout()
-    plt.show()
+    _finish(fig, save_to)
