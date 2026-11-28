@@ -215,7 +215,7 @@ def build_report(cfg: ArtGuardConfig, out_path=None, author: str = "", title: Op
     # ------------------------------------------------------------- trang bìa
     story += [Spacer(1, 3.2 * cm),
               _p(escape(title) if title else
-                 "Bảo vệ tranh nghệ thuật khỏi bị AI bắt chước phong cách<br/>bằng tấn công đối kháng", st["title"]),
+                 "Bảo vệ tranh nghệ thuật khỏi bị AI<br/>bắt chước phong cách bằng tấn công đối kháng", st["title"]),
               Spacer(1, 6),
               _p("Báo cáo thực nghiệm dựa trên Anti-DreamBooth (Le và cộng sự, ICCV 2023)", st["subtitle"]),
               Spacer(1, 1.2 * cm)]
