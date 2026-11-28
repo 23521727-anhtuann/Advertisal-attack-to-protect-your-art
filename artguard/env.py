@@ -38,7 +38,6 @@ LEGACY_REQUIREMENTS = [
     "transformers==4.48.3",
     "tokenizers>=0.21,<0.22",
     "accelerate==0.33.0",
-    "peft==0.6.2"  # diffusers 0.23.1 yêu cầu peft<=0.6.2,
 ]
 
 
@@ -94,7 +93,8 @@ def install_legacy(cfg: ArtGuardConfig) -> None:
 
 
 def legacy_env(cfg: ArtGuardConfig) -> dict:
-    return {"PYTHONPATH": str(cfg.legacy_pkgs_dir)}
+    # ẩn peft: xem artguard/launch.py::hide_peft_if_requested
+    return {"PYTHONPATH": str(cfg.legacy_pkgs_dir), "ARTGUARD_HIDE_PEFT": "1"}
 
 
 def clone_upstream(cfg: ArtGuardConfig) -> Path:

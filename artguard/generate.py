@@ -33,6 +33,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
 
+    from artguard.launch import hide_peft_if_requested
+
+    hide_peft_if_requested()  # chế độ LoRA: dùng LoRA nội bộ của diffusers 0.23.1, không dùng peft
     import torch
     from diffusers import StableDiffusionPipeline
 

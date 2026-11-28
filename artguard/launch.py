@@ -34,6 +34,14 @@ def _patch_huggingface_hub() -> None:
         hub.HfFolder = HfFolder
 
 
+def hide_peft_if_requested() -> None:
+    """Chế độ LoRA (diffusers 0.23.1): nếu thấy thư viện `peft`, diffusers bật "PEFT backend" và
+    thay LoRACompatibleLinear bằng nn.Linear -> aspl_lora.py gốc lỗi `no attribute 'set_lora_layer'`.
+    Đặt sys.modules['peft'] = None để diffusers coi như không có peft (giống môi trường repo gốc test)."""
+    if os.environ.get("ARTGUARD_HIDE_PEFT") == "1":
+        sys.modules["peft"] = None
+
+
 def _patch_tf32() -> None:
     # Tăng tốc trên GPU Ampere (A100/L4) - không ảnh hưởng kết quả đáng kể.
     try:
@@ -50,6 +58,7 @@ def main() -> None:
         print(__doc__)
         sys.exit(1)
     script = os.path.abspath(sys.argv[1])
+    hide_peft_if_requested()
     _patch_huggingface_hub()
     _patch_tf32()
     # để script tìm thấy module cùng thư mục (giống `python script.py`)
