@@ -28,6 +28,7 @@ MAIN_REQUIREMENTS = [
     "piq",
     "scikit-learn",
     "tabulate",
+    "reportlab",
 ]
 
 # Thư viện cho chế độ LoRA (aspl_lora.py + train_dreambooth_lora.py dùng API cũ của diffusers).

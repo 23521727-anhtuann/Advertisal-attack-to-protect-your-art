@@ -195,7 +195,35 @@ def eps_sweep(cfg: ArtGuardConfig, eps_list=(0.02, 0.03, 0.05)) -> List[Dict]:
     return rows
 
 
-def save(cfg: ArtGuardConfig) -> Path:
+def _ensure_figures(cfg: ArtGuardConfig) -> None:
+    """Vẽ bù các hình còn thiếu (vd. khi bước trước chạy bằng phiên bản code cũ chưa lưu hình)."""
+    fig = _fig_dir(cfg)
+    prot = P.protected_dir(cfg) / "512"
+    if not (fig / f"2_clean_vs_protected_{cfg.attack_name}.png").exists() and prot.exists():
+        viz.show_clean_vs_protected(cfg.set_b, prot, save_to=fig / f"2_clean_vs_protected_{cfg.attack_name}.png")
+    if not (fig / "1_set_B.png").exists() and cfg.set_b.exists():
+        viz.show_folder(cfg.set_b, "Tập B: tranh được bảo vệ", save_to=fig / "1_set_B.png")
+
+
+def report(cfg: ArtGuardConfig, author: str = "") -> Optional[Path]:
+    """Tạo <exp_dir>/report.pdf từ số liệu và hình thật của thí nghiệm."""
+    from .report import build_report
+
+    if not (cfg.exp_dir / "benchmark.json").exists():
+        print("(Chưa có benchmark -> bỏ qua báo cáo PDF. Chạy cell 7 trước.)")
+        return None
+    _ensure_figures(cfg)
+    return build_report(cfg, author=author)
+
+
+def save(cfg: ArtGuardConfig, make_report: bool = True, author: str = "") -> Path:
+    if make_report:
+        try:
+            report(cfg, author=author)
+        except Exception as e:  # báo cáo lỗi không được làm hỏng việc lưu kết quả
+            print(f"!!! Không tạo được báo cáo PDF: {e}")
     dst = P.sync_to_drive(cfg)
+    if (dst / "report.pdf").exists():
+        print(f"Báo cáo PDF: {dst / 'report.pdf'}")
     print(f"Tranh đã bảo vệ để đăng (PNG, đừng nén JPEG): {dst / f'protected_{cfg.attack_name}' / 'full_res'}")
     return dst
