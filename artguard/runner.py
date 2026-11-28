@@ -6,6 +6,7 @@ riêng, để khi xong GPU được giải phóng hoàn toàn trước bước t
 
 from __future__ import annotations
 
+import io
 import os
 import shlex
 import subprocess
@@ -30,6 +31,7 @@ def run(
     log_file: Optional[os.PathLike] = None,
     dry_run: bool = False,
     quiet_patterns: Sequence[str] = (),
+    progress_every: float = 20.0,
 ) -> int:
     """Chạy ``cmd``, stream stdout/stderr, ghi thêm vào ``log_file``. Lỗi -> CommandFailed."""
     cmd = [str(c) for c in cmd]
@@ -61,20 +63,36 @@ def run(
         env=env,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
+        bufsize=0,
     )
-    tail: List[str] = []
     assert proc.stdout is not None
-    for line in proc.stdout:
-        if log_fh:
-            log_fh.write(line)
-        tail.append(line)
-        tail = tail[-40:]
-        if any(p in line for p in quiet_patterns):
+    # newline="": giữ nguyên ký tự \r. Thanh tiến trình (tqdm) cập nhật tại chỗ bằng \r - nếu coi mỗi \r là
+    # một dòng thì một thanh tiến trình thành hàng trăm dòng. Ta chỉ in nó mỗi `progress_every` giây.
+    stream = io.TextIOWrapper(proc.stdout, encoding="utf-8", errors="replace", newline="")
+    tail: List[str] = []
+    last_progress = 0.0
+    pending_progress = ""
+    for raw in stream:
+        is_progress = raw.endswith("\r") and not raw.endswith("\r\n")
+        line = raw.rstrip("\r\n")
+        if not line.strip():
             continue
-        sys.stdout.write(line)
-        sys.stdout.flush()
+        if is_progress:
+            pending_progress = line
+            now = time.time()
+            if now - last_progress < progress_every:
+                continue
+            last_progress = now
+            pending_progress = ""
+        elif pending_progress:
+            # in trạng thái cuối của thanh tiến trình trước khi sang dòng thường
+            _emit(pending_progress, log_fh, quiet_patterns)
+            pending_progress = ""
+        tail.append(line + "\n")
+        tail = tail[-40:]
+        _emit(line, log_fh, quiet_patterns)
+    if pending_progress:
+        _emit(pending_progress, log_fh, quiet_patterns)
     code = proc.wait()
     elapsed = time.time() - start
     if log_fh:
@@ -86,6 +104,15 @@ def run(
         )
     print(f"\n>>> Xong sau {elapsed/60:.1f} phút.", flush=True)
     return code
+
+
+def _emit(line: str, log_fh, quiet_patterns) -> None:
+    if log_fh:
+        log_fh.write(line + "\n")
+    if any(p in line for p in quiet_patterns):
+        return
+    sys.stdout.write(line + "\n")
+    sys.stdout.flush()
 
 
 def pip_install(args: Sequence[str]) -> None:
