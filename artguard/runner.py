@@ -39,6 +39,9 @@ def run(
 
     env = os.environ.copy()
     env.setdefault("PYTHONUNBUFFERED", "1")
+    # Colab có cài sẵn TensorFlow/JAX: tắt để transformers/diffusers không nạp chúng (đỡ log rác, nạp nhanh hơn)
+    for k, v in {"USE_TF": "0", "USE_FLAX": "0", "USE_JAX": "0", "TF_CPP_MIN_LOG_LEVEL": "3"}.items():
+        env.setdefault(k, v)
     if extra_env:
         for k, v in extra_env.items():
             if k == "PYTHONPATH" and env.get("PYTHONPATH"):

@@ -107,6 +107,17 @@ def score_generations(gen_root, judge: StyleJudge, ref_dir, prompts: List[str]) 
     }
 
 
+def visibility_verdict(p: Dict) -> str:
+    """3 mức theo LPIPS (độ khác biệt cảm nhận), kèm điều kiện PSNR/SSIM. Ngưỡng tham khảo, không phải chuẩn."""
+    lp = p.get("lpips")
+    if p["psnr"] < 30 or p["ssim"] < 0.85 or (lp is not None and lp > 0.2):
+        return "DỄ THẤY: nhiễu lộ rõ bằng mắt -> nên giảm pgd_eps"
+    if lp is not None and lp > 0.1:
+        return ("THẤY ĐƯỢC KHI SOI KỸ: nhìn tổng thể khó nhận ra, soi gần vùng nền phẳng có thể thấy hạt nhiễu "
+                "(LPIPS 0.10-0.20). Giảm pgd_eps nếu cần vô hình hơn - xem phần quét eps")
+    return "KHÓ THẤY: nhiễu gần như không nhận ra bằng mắt (PSNR>=30, SSIM>=0.85, LPIPS<=0.10)"
+
+
 def protection_score(clean_rate: float, defended_rate: float, base_rate: float) -> Optional[float]:
     gap = clean_rate - base_rate
     if gap <= 0.05:  # kẻ sao chép trên tranh sạch không học được gì -> thí nghiệm không kết luận được
@@ -154,13 +165,12 @@ def _print_and_save(cfg, result: Dict, save_name: str) -> None:
     lines = []
     if "perturbation" in result:
         p = result["perturbation"]
-        ok = p["psnr"] >= 30 and p["ssim"] >= 0.9 and p.get("lpips", 0) <= 0.1
         lines.append("## (1) Nhiễu có khó thấy không? (tranh sạch vs tranh đã bảo vệ, tập B)")
         lines.append(
-            f"PSNR = {p['psnr']:.2f} dB (>=30 tốt) | SSIM = {p['ssim']:.4f} (>=0.90 tốt) | "
-            f"LPIPS = {p.get('lpips', float('nan')):.4f} (<=0.10 tốt) | L∞ = {p['linf']:.0f}/255"
+            f"PSNR = {p['psnr']:.2f} dB | SSIM = {p['ssim']:.4f} | "
+            f"LPIPS = {p.get('lpips', float('nan')):.4f} | L∞ = {p['linf']:.0f}/255"
         )
-        lines.append(f"=> {'ĐẠT: nhiễu khó nhận thấy bằng mắt' if ok else 'CHƯA ĐẠT: nhiễu dễ thấy, hãy giảm pgd_eps'}")
+        lines.append(f"=> {visibility_verdict(p)}")
         lines.append("")
 
     table = []

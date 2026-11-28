@@ -24,6 +24,26 @@ from .runner import run
 
 PY = sys.executable
 
+# Các dòng thông báo vô hại của diffusers/transformers lặp lại rất nhiều lần
+QUIET_PATTERNS = (
+    "FutureWarning",
+    "warnings.warn",
+    "_register_pytree_node",
+    "should be kept in float32",
+    "was not found in config",
+    "Values will be initialized to default",
+    "All model checkpoint weights were used",
+    "All the weights of",
+    "If your task is similar to the task",
+    "Instantiating ",
+    "Loaded ",
+    "Flax classes are deprecated",
+    "absl::InitializeLog",
+    "oneDNN custom operations",
+    "cudart_stub",
+    "You are using a model of type",
+)
+
 
 def _launch(cfg: ArtGuardConfig, script: str) -> List[str]:
     """Lệnh chạy một script gốc qua lớp vá tương thích artguard.launch."""
@@ -37,7 +57,8 @@ def _run(cfg: ArtGuardConfig, cmd, log_name: str, legacy: bool = False, dry_run:
         extra_env=legacy_env(cfg) if legacy else None,
         log_file=cfg.exp_dir / "logs" / f"{log_name}.log",
         dry_run=dry_run,
-        quiet_patterns=("FutureWarning", "warnings.warn", "_register_pytree_node"),
+        # chỉ ẩn khỏi màn hình; file log trong logs/ vẫn giữ đầy đủ
+        quiet_patterns=QUIET_PATTERNS,
     )
 
 
